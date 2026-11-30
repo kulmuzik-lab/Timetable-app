@@ -691,24 +691,27 @@ body {
     padding: 8px 12px;
     margin-bottom: 6px;
     border: 2px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 10px;
 }
 
 .timing-item-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 6px;
+    min-width: 70px;
+    flex-shrink: 0;
 }
 
 .timing-item-header h4 {
     font-size: 13px;
     font-weight: 600;
     color: var(--text);
+    margin: 0;
 }
 
 .timing-inputs {
     display: flex;
     gap: 8px;
+    flex: 1;
 }
 
 .timing-inputs input {
