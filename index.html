@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#6366f1">
+    <title>My Timetable</title>
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="app">
+        <!-- Widget View - Shows Current/Next Period -->
+        <div id="widget-view" class="view active">
+            <div class="header">
+                <h1>📚 Joel's Timetable</h1>
+                <div class="header-actions">
+                    <button id="edit-btn" class="icon-btn">⚙️</button>
+                </div>
+            </div>
+            
+            <div class="time-display">
+                <div id="current-time"></div>
+                <div id="current-day"></div>
+            </div>
+
+            <div class="period-cards-row">
+                <div class="period-card current-period" id="current-period-card">
+                    <div class="period-label">NOW</div>
+                    <div class="period-name" id="current-period-name">No Class</div>
+                    <div class="period-time" id="current-period-time">-</div>
+                    <div class="period-room" id="current-period-room"></div>
+                    <div class="time-remaining" id="time-remaining"></div>
+                </div>
+
+                <div class="period-card next-period" id="next-period-card">
+                    <div class="period-label">NEXT</div>
+                    <div class="period-name" id="next-period-name">No Class</div>
+                    <div class="period-time" id="next-period-time">-</div>
+                    <div class="period-room" id="next-period-room"></div>
+                </div>
+            </div>
+
+            <div class="today-schedule">
+                <h3>Today's Schedule</h3>
+                <div id="today-periods"></div>
+            </div>
+            
+            <button id="week-view-btn" class="week-view-floating-btn">📅 Week View</button>
+        </div>
+
+        <!-- Edit View - Configure Timetable -->
+        <div id="edit-view" class="view">
+            <div class="header">
+                <h2>Edit Timetable</h2>
+            </div>
+
+            <div class="day-tabs">
+                <button class="day-tab active" data-day="monday">Mon</button>
+                <button class="day-tab" data-day="tuesday">Tue</button>
+                <button class="day-tab" data-day="wednesday">Wed</button>
+                <button class="day-tab" data-day="thursday">Thu</button>
+                <button class="day-tab" data-day="friday">Fri</button>
+                <button class="day-tab" data-day="saturday">Sat</button>
+                <button class="day-tab" data-day="sunday">Sun</button>
+            </div>
+
+            <div id="periods-list"></div>
+
+            <div class="actions">
+                <div class="button-row-three">
+                    <button id="notifications-btn" class="compact-btn">🔕 Notify</button>
+                    <button id="timings-btn" class="compact-btn">⏰ Timings</button>
+                    <button id="back-btn" class="compact-btn btn-dark">← Back</button>
+                </div>
+                
+                <div class="button-row-three">
+                    <button id="add-period-btn" class="compact-btn-primary">+ Add</button>
+                    <button id="reset-default-btn" class="compact-btn">Reset All</button>
+                    <button id="clear-day-btn" class="compact-btn">Clear Day</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Week View - Full Timetable Grid -->
+        <div id="week-view" class="view">
+            <div class="header">
+                <h2>Week View</h2>
+            </div>
+
+            <div class="week-grid-container">
+                <table class="week-grid">
+                    <thead>
+                        <tr>
+                            <th class="period-header-th">Period</th>
+                            <th>Mon</th>
+                            <th>Tue</th>
+                            <th>Wed</th>
+                            <th>Thu</th>
+                            <th>Fri</th>
+                            <th>Sat</th>
+                        </tr>
+                    </thead>
+                    <tbody id="week-grid-body">
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="week-legend">
+                <div class="legend-item">
+                    <div class="legend-color current"></div>
+                    <span>Current Period</span>
+                </div>
+                <div class="legend-item">
+                    <div class="legend-color next"></div>
+                    <span>Next Period</span>
+                </div>
+            </div>
+
+            <div class="week-view-actions">
+                <button id="back-from-week-btn" class="compact-btn btn-dark">← Back</button>
+            </div>
+        </div>
+
+        <!-- Period Timings View -->
+        <div id="timings-view" class="view">
+            <div class="header">
+                <h2>Period Timings</h2>
+            </div>
+
+            <div class="recess-position-selector">
+                <label>Recess Position:</label>
+                <select id="recess-position">
+                    <option value="2">After Period 2</option>
+                    <option value="3">After Period 3</option>
+                    <option value="4" selected>After Period 4</option>
+                    <option value="5">After Period 5</option>
+                    <option value="6">After Period 6</option>
+                </select>
+            </div>
+
+            <div id="timings-list"></div>
+
+            <div class="timings-actions">
+                <button id="save-timings-btn" class="primary-btn">Save Timings</button>
+                <button id="apply-timings-btn" class="secondary-btn">Apply to Schedule</button>
+                <button id="back-from-timings-btn" class="secondary-btn">← Back</button>
+            </div>
+        </div>
+
+        <!-- Add/Edit Period Modal -->
+        <div id="period-modal" class="modal">
+            <div class="modal-content">
+                <h3 id="modal-title">Add Period</h3>
+                <form id="period-form">
+                    <input type="hidden" id="edit-index">
+                    <input type="hidden" id="edit-day">
+                    
+                    <label>Day</label>
+                    <select id="period-day" required>
+                        <option value="monday">Monday</option>
+                        <option value="tuesday">Tuesday</option>
+                        <option value="wednesday">Wednesday</option>
+                        <option value="thursday">Thursday</option>
+                        <option value="friday">Friday</option>
+                        <option value="saturday">Saturday</option>
+                        <option value="sunday">Sunday</option>
+                    </select>
+                    
+                    <label>Grade/Class</label>
+                    <input type="text" id="period-subject" placeholder="e.g., 8 A, 7 B, 10" required>
+                    
+                    <label>Period Number</label>
+                    <select id="period-number" required>
+                        <option value="">Select Period</option>
+                        <option value="1">Period 1</option>
+                        <option value="2">Period 2</option>
+                        <option value="3">Period 3</option>
+                        <option value="4">Period 4</option>
+                        <option value="5">Period 5</option>
+                        <option value="6">Period 6</option>
+                        <option value="7">Period 7</option>
+                        <option value="8">Period 8</option>
+                    </select>
+                    
+                    <div class="checkbox-container">
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="period-substituted">
+                            <span>Substituted Period</span>
+                        </label>
+                    </div>
+                    
+                    <div class="timing-preview" id="timing-preview"></div>
+                    
+                    <div class="modal-actions">
+                        <button type="button" id="cancel-btn" class="secondary-btn">Cancel</button>
+                        <button type="submit" class="primary-btn">Save</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script src="app-enhanced.js"></script>
+</body>
+</html>

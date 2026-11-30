@@ -1,0 +1,875 @@
+// State
+let timetable = {};
+let periodTimings = {};
+let currentDay = 'monday';
+let notificationsEnabled = false;
+let notifiedPeriods = new Set();
+let compactMode = false;
+let userName = 'Joel';
+let recessPosition = 4; // Default: after period 4
+
+// Default period timings
+const defaultPeriodTimings = {
+    period1: { start: '08:00', end: '08:45' },
+    period2: { start: '08:45', end: '09:30' },
+    period3: { start: '09:30', end: '10:15' },
+    period4: { start: '10:15', end: '11:00' },
+    recess: { start: '11:00', end: '11:30' },
+    period5: { start: '11:30', end: '12:15' },
+    period6: { start: '12:15', end: '13:00' },
+    period7: { start: '13:00', end: '13:45' },
+    period8: { start: '13:45', end: '14:30' }
+};
+
+// Default timetable
+const defaultTimetable = {
+    monday: [
+        { subject: '6 A/B', start: '11:30', end: '12:15', room: 'Period 5', periodNum: 5 },
+        { subject: '8 B', start: '12:15', end: '13:00', room: 'Period 6', periodNum: 6 },
+        { subject: '10', start: '13:00', end: '13:45', room: 'Period 7', periodNum: 7 },
+        { subject: '10', start: '13:45', end: '14:30', room: 'Period 8', periodNum: 8 }
+    ],
+    tuesday: [
+        { subject: '8 B', start: '08:45', end: '09:30', room: 'Period 2', periodNum: 2 },
+        { subject: '7 A', start: '09:30', end: '10:15', room: 'Period 3', periodNum: 3 },
+        { subject: '7 B', start: '10:15', end: '11:00', room: 'Period 4', periodNum: 4 },
+        { subject: '8 A', start: '12:15', end: '13:00', room: 'Period 6', periodNum: 6 },
+        { subject: '9', start: '13:00', end: '13:45', room: 'Period 7', periodNum: 7 },
+        { subject: '9', start: '13:45', end: '14:30', room: 'Period 8', periodNum: 8 }
+    ],
+    wednesday: [
+        { subject: '7 B', start: '08:45', end: '09:30', room: 'Period 2', periodNum: 2 },
+        { subject: '6 B', start: '10:15', end: '11:00', room: 'Period 4', periodNum: 4 },
+        { subject: '7 A', start: '11:30', end: '12:15', room: 'Period 5', periodNum: 5 },
+        { subject: '6 A', start: '12:15', end: '13:00', room: 'Period 6', periodNum: 6 },
+        { subject: '8 B', start: '13:00', end: '13:45', room: 'Period 7', periodNum: 7 }
+    ],
+    thursday: [
+        { subject: '7 B', start: '08:00', end: '08:45', room: 'Period 1', periodNum: 1 },
+        { subject: '7 A', start: '09:30', end: '10:15', room: 'Period 3', periodNum: 3 },
+        { subject: '7 B', start: '10:15', end: '11:00', room: 'Period 4', periodNum: 4 },
+        { subject: '8 A', start: '12:15', end: '13:00', room: 'Period 6', periodNum: 6 },
+        { subject: '10', start: '13:00', end: '13:45', room: 'Period 7', periodNum: 7 },
+        { subject: '10', start: '13:45', end: '14:30', room: 'Period 8', periodNum: 8 }
+    ],
+    friday: [
+        { subject: '8 A', start: '08:45', end: '09:30', room: 'Period 2', periodNum: 2 },
+        { subject: '6 B', start: '09:30', end: '10:15', room: 'Period 3', periodNum: 3 },
+        { subject: '8 B', start: '10:15', end: '11:00', room: 'Period 4', periodNum: 4 },
+        { subject: '9', start: '13:00', end: '13:45', room: 'Period 7', periodNum: 7 },
+        { subject: '9', start: '13:45', end: '14:30', room: 'Period 8', periodNum: 8 }
+    ],
+    saturday: [
+        { subject: '6 B', start: '08:45', end: '09:30', room: 'Period 2', periodNum: 2 },
+        { subject: '6 A', start: '09:30', end: '10:15', room: 'Period 3', periodNum: 3 },
+        { subject: '6 A', start: '10:15', end: '11:00', room: 'Period 4', periodNum: 4 },
+        { subject: '8 A', start: '11:30', end: '12:15', room: 'Period 5', periodNum: 5 },
+        { subject: '7 A', start: '13:00', end: '13:45', room: 'Period 7', periodNum: 7 },
+        { subject: '7 B', start: '13:45', end: '14:30', room: 'Period 8', periodNum: 8 }
+    ],
+    sunday: []
+};
+
+// Initialize period timings
+periodTimings = JSON.parse(JSON.stringify(defaultPeriodTimings));
+
+// Load timetable from localStorage
+function loadTimetable() {
+    const saved = localStorage.getItem('timetable');
+    if (saved) {
+        timetable = JSON.parse(saved);
+    } else {
+        timetable = JSON.parse(JSON.stringify(defaultTimetable));
+        saveTimetable();
+    }
+}
+
+// Save timetable to localStorage
+function saveTimetable() {
+    localStorage.setItem('timetable', JSON.stringify(timetable));
+}
+
+// Load period timings
+function loadPeriodTimings() {
+    const saved = localStorage.getItem('periodTimings');
+    if (saved) {
+        periodTimings = JSON.parse(saved);
+    }
+}
+
+// Save period timings
+function savePeriodTimings() {
+    localStorage.setItem('periodTimings', JSON.stringify(periodTimings));
+}
+
+// Load recess position
+function loadRecessPosition() {
+    const saved = localStorage.getItem('recessPosition');
+    if (saved) {
+        recessPosition = parseInt(saved);
+    }
+    const selector = document.getElementById('recess-position');
+    if (selector) {
+        selector.value = recessPosition;
+    }
+}
+
+// Save recess position
+function saveRecessPosition() {
+    localStorage.setItem('recessPosition', recessPosition);
+}
+
+// Load user name
+function loadUserName() {
+    const saved = localStorage.getItem('userName');
+    if (saved) {
+        userName = saved;
+    }
+    updateUserName();
+}
+
+// Save user name
+function saveUserName() {
+    localStorage.setItem('userName', userName);
+}
+
+// Update user name in header
+function updateUserName() {
+    const headerTitle = document.querySelector('#widget-view .header h1');
+    if (headerTitle) {
+        headerTitle.textContent = `📚 ${userName}'s Timetable`;
+    }
+}
+
+// Change user name
+function changeUserName() {
+    const newName = prompt('Enter your name:', userName);
+    if (newName && newName.trim()) {
+        userName = newName.trim();
+        saveUserName();
+        updateUserName();
+    }
+}
+
+// Helper functions
+function formatTime(time) {
+    if (!time) return '';
+    const [hours, minutes] = time.split(':');
+    const hour = parseInt(hours);
+    const ampm = hour >= 12 ? 'PM' : 'AM';
+    const displayHour = hour % 12 || 12;
+    return `${displayHour}:${minutes} ${ampm}`;
+}
+
+function timeToMinutes(time) {
+    if (!time) return 0;
+    const [hours, minutes] = time.split(':');
+    return parseInt(hours) * 60 + parseInt(minutes);
+}
+
+function formatTimeRemaining(minutes) {
+    if (minutes <= 0) return 'Ending now';
+    if (minutes < 60) return `⏰ ${minutes} min remaining`;
+    const hours = Math.floor(minutes / 60);
+    const mins = minutes % 60;
+    return `⏰ ${hours}h ${mins}m remaining`;
+}
+
+function getCurrentDay() {
+    const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+    return days[new Date().getDate() % 7] || 'monday';
+}
+
+function getCurrentTimeInMinutes() {
+    const now = new Date();
+    return now.getHours() * 60 + now.getMinutes();
+}
+
+// Notification functions
+async function requestNotifications() {
+    if (!('Notification' in window)) {
+        alert('This browser does not support notifications');
+        return;
+    }
+    
+    if (notificationsEnabled) {
+        notificationsEnabled = false;
+        localStorage.setItem('notificationsEnabled', 'false');
+        alert('🔕 Notifications disabled');
+        updateNotificationButton();
+    } else {
+        const permission = await Notification.requestPermission();
+        if (permission === 'granted') {
+            notificationsEnabled = true;
+            localStorage.setItem('notificationsEnabled', 'true');
+            alert('✅ Notifications enabled! You will be alerted 5 minutes before each period.');
+        } else {
+            notificationsEnabled = false;
+            alert('❌ Notifications denied. Enable them in browser settings to get alerts.');
+        }
+        updateNotificationButton();
+    }
+}
+
+function checkNotificationPermission() {
+    if ('Notification' in window && Notification.permission === 'granted') {
+        notificationsEnabled = localStorage.getItem('notificationsEnabled') === 'true';
+    }
+    updateNotificationButton();
+}
+
+function updateNotificationButton() {
+    const btn = document.getElementById('notifications-btn');
+    if (btn) {
+        btn.textContent = notificationsEnabled ? '🔔 On' : '🔕 Notify';
+        btn.classList.toggle('notifications-active', notificationsEnabled);
+    }
+}
+
+function sendNotification(title, body) {
+    if (!notificationsEnabled || !('Notification' in window) || Notification.permission !== 'granted') {
+        return;
+    }
+    
+    try {
+        const notification = new Notification(title, {
+            body: body,
+            icon: '/icon-192.png',
+            badge: '/icon-192.png',
+            tag: 'period-notification',
+            requireInteraction: false,
+            silent: false
+        });
+        
+        notification.onclick = function() {
+            window.focus();
+            this.close();
+        };
+    } catch (error) {
+        console.error('Notification error:', error);
+    }
+}
+
+function checkUpcomingPeriods() {
+    if (!notificationsEnabled) return;
+    
+    const day = getCurrentDay();
+    const periods = timetable[day] || [];
+    const currentMinutes = getCurrentTimeInMinutes();
+    
+    periods.forEach(period => {
+        const startMinutes = timeToMinutes(period.start);
+        const timeUntilStart = startMinutes - currentMinutes;
+        
+        if (timeUntilStart > 0 && timeUntilStart <= 5) {
+            const notificationKey = `${day}-${period.start}-${period.subject}`;
+            
+            if (!notifiedPeriods.has(notificationKey)) {
+                sendNotification(
+                    '📚 Class Starting Soon',
+                    `${period.subject} starts in ${timeUntilStart} minutes`
+                );
+                notifiedPeriods.add(notificationKey);
+            }
+        }
+        
+        if (timeUntilStart < -60) {
+            const notificationKey = `${day}-${period.start}-${period.subject}`;
+            notifiedPeriods.delete(notificationKey);
+        }
+    });
+}
+
+// Update widget view
+function updateWidgetView() {
+    const now = new Date();
+    const timeOptions = { hour: 'numeric', minute: '2-digit', hour12: true };
+    document.getElementById('current-time').textContent = now.toLocaleTimeString('en-US', timeOptions);
+    document.getElementById('current-day').textContent = now.toLocaleDateString('en-US', { weekday: 'long' });
+    
+    const day = getCurrentDay();
+    const periods = timetable[day] || [];
+    const sortedPeriods = periods.sort((a, b) => timeToMinutes(a.start) - timeToMinutes(b.start));
+    
+    const currentMinutes = getCurrentTimeInMinutes();
+    
+    let currentPeriod = null;
+    let nextPeriod = null;
+    
+    for (let i = 0; i < sortedPeriods.length; i++) {
+        const period = sortedPeriods[i];
+        const startMinutes = timeToMinutes(period.start);
+        const endMinutes = timeToMinutes(period.end);
+        
+        if (currentMinutes >= startMinutes && currentMinutes < endMinutes) {
+            currentPeriod = period;
+            nextPeriod = sortedPeriods[i + 1] || null;
+            break;
+        } else if (currentMinutes < startMinutes) {
+            nextPeriod = period;
+            break;
+        }
+    }
+    
+    const currentCard = document.getElementById('current-period-card');
+    if (currentPeriod) {
+        document.getElementById('current-period-name').textContent = currentPeriod.subject;
+        document.getElementById('current-period-time').textContent = 
+            `${formatTime(currentPeriod.start)} - ${formatTime(currentPeriod.end)}`;
+        document.getElementById('current-period-room').textContent = 
+            currentPeriod.room || '';
+        
+        const endMinutes = timeToMinutes(currentPeriod.end);
+        const remaining = endMinutes - currentMinutes;
+        document.getElementById('time-remaining').textContent = 
+            formatTimeRemaining(remaining);
+        
+        if (currentPeriod.substituted) {
+            currentCard.classList.add('substituted');
+        } else {
+            currentCard.classList.remove('substituted');
+        }
+        
+        currentCard.style.display = 'block';
+    } else {
+        document.getElementById('current-period-name').textContent = 'Free Period';
+        document.getElementById('current-period-time').textContent = 'No class right now';
+        document.getElementById('current-period-room').textContent = '';
+        document.getElementById('time-remaining').textContent = '';
+        currentCard.classList.remove('substituted');
+        currentCard.style.display = 'block';
+    }
+    
+    const nextCard = document.getElementById('next-period-card');
+    if (nextPeriod) {
+        document.getElementById('next-period-name').textContent = nextPeriod.subject;
+        document.getElementById('next-period-time').textContent = 
+            `${formatTime(nextPeriod.start)} - ${formatTime(nextPeriod.end)}`;
+        document.getElementById('next-period-room').textContent = 
+            nextPeriod.room || '';
+        
+        if (nextPeriod.substituted) {
+            nextCard.classList.add('substituted');
+        } else {
+            nextCard.classList.remove('substituted');
+        }
+        
+        nextCard.style.display = 'block';
+    } else {
+        document.getElementById('next-period-name').textContent = 'No more classes';
+        document.getElementById('next-period-time').textContent = 'Enjoy your day!';
+        document.getElementById('next-period-room').textContent = '';
+        nextCard.classList.remove('substituted');
+        nextCard.style.display = 'block';
+    }
+    
+    const todayDiv = document.getElementById('today-periods');
+    if (sortedPeriods.length === 0) {
+        todayDiv.innerHTML = '<div class="empty-state"><p>No classes scheduled for today</p></div>';
+    } else {
+        todayDiv.innerHTML = sortedPeriods.map(period => {
+            const startMinutes = timeToMinutes(period.start);
+            const endMinutes = timeToMinutes(period.end);
+            const isActive = currentMinutes >= startMinutes && currentMinutes < endMinutes;
+            const isSubstituted = period.substituted || false;
+            
+            let itemClass = 'schedule-item';
+            if (isActive) itemClass += ' active';
+            if (isSubstituted) itemClass += ' substituted';
+            
+            return `
+                <div class="${itemClass}">
+                    <div class="schedule-item-info">
+                        <div class="schedule-item-name">${period.subject}</div>
+                        ${period.room ? `<div class="schedule-item-room">${period.room}</div>` : ''}
+                    </div>
+                    <div class="schedule-item-time">
+                        ${formatTime(period.start)} - ${formatTime(period.end)}
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+    
+    checkUpcomingPeriods();
+}
+
+// Update edit view
+function updateEditView() {
+    const periods = timetable[currentDay] || [];
+    const periodsDiv = document.getElementById('periods-list');
+    
+    if (periods.length === 0) {
+        periodsDiv.innerHTML = '<div class="empty-state"><p>No periods added yet</p></div>';
+    } else {
+        const periodsWithIndex = periods.map((period, origIndex) => ({
+            ...period,
+            originalIndex: origIndex
+        }));
+        
+        const sortedPeriods = periodsWithIndex.sort((a, b) => 
+            timeToMinutes(a.start) - timeToMinutes(b.start)
+        );
+        
+        periodsDiv.innerHTML = sortedPeriods.map((period) => `
+            <div class="period-item" data-index="${period.originalIndex}">
+                <div class="period-item-info">
+                    <h4>${period.subject}</h4>
+                    <p>${formatTime(period.start)} - ${formatTime(period.end)}</p>
+                    ${period.room ? `<p>${period.room}</p>` : ''}
+                </div>
+                <div class="period-item-actions">
+                    <button class="edit-period-btn" data-index="${period.originalIndex}">Edit</button>
+                    <button class="delete-period-btn" data-index="${period.originalIndex}">Delete</button>
+                </div>
+            </div>
+        `).join('');
+        
+        document.querySelectorAll('.edit-period-btn').forEach(btn => {
+            btn.addEventListener('click', function() {
+                editPeriod(parseInt(this.dataset.index));
+            });
+        });
+        
+        document.querySelectorAll('.delete-period-btn').forEach(btn => {
+            btn.addEventListener('click', function() {
+                deletePeriod(parseInt(this.dataset.index));
+            });
+        });
+    }
+}
+
+// Update week view with dynamic recess position
+function updateWeekView() {
+    const tbody = document.getElementById('week-grid-body');
+    const days = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+    const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const currentDay = getCurrentDay();
+    const currentMinutes = getCurrentTimeInMinutes();
+    
+    const todayPeriods = (timetable[currentDay] || []).sort((a, b) => 
+        timeToMinutes(a.start) - timeToMinutes(b.start)
+    );
+    
+    let currentPeriodNum = null;
+    let nextPeriodNum = null;
+    
+    for (let i = 0; i < todayPeriods.length; i++) {
+        const period = todayPeriods[i];
+        const startMinutes = timeToMinutes(period.start);
+        const endMinutes = timeToMinutes(period.end);
+        
+        if (currentMinutes >= startMinutes && currentMinutes < endMinutes) {
+            currentPeriodNum = period.periodNum;
+            nextPeriodNum = todayPeriods[i + 1] ? todayPeriods[i + 1].periodNum : null;
+            break;
+        } else if (currentMinutes < startMinutes) {
+            nextPeriodNum = period.periodNum;
+            break;
+        }
+    }
+    
+    const periodRows = [];
+    
+    for (let i = 1; i <= 8; i++) {
+        periodRows.push({ num: i, label: `Period ${i}` });
+        
+        if (i === recessPosition) {
+            periodRows.push({ num: 'recess', label: 'RECESS' });
+        }
+    }
+    
+    tbody.innerHTML = periodRows.map(periodRow => {
+        if (periodRow.num === 'recess') {
+            return `
+                <tr class="recess-row">
+                    <td class="recess-cell-merged" colspan="7">BREAK TIME</td>
+                </tr>
+            `;
+        }
+        
+        const cells = days.map((day, dayIndex) => {
+            const periods = timetable[day] || [];
+            const periodData = periods.find(p => p.periodNum === periodRow.num);
+            const subject = periodData ? periodData.subject : '';
+            
+            let cellClass = 'period-cell';
+            
+            if (subject) {
+                cellClass += ' has-class';
+                
+                if (periodData && periodData.substituted) {
+                    cellClass += ' substituted';
+                }
+                
+                if (day === currentDay) {
+                    if (periodRow.num === currentPeriodNum) {
+                        cellClass += ' current';
+                    } else if (periodRow.num === nextPeriodNum) {
+                        cellClass += ' next';
+                    }
+                }
+            }
+            
+            if (day === currentDay && subject) {
+                cellClass += ' today-column';
+            }
+            
+            return `<td class="${cellClass}">${subject}</td>`;
+        }).join('');
+        
+        return `
+            <tr>
+                <td class="period-header">${periodRow.num}</td>
+                ${cells}
+            </tr>
+        `;
+    }).join('');
+}
+
+// Update period timings view
+function updateTimingsView() {
+    const timingsDiv = document.getElementById('timings-list');
+    const periodNames = [
+        { key: 'period1', label: 'Period 1' },
+        { key: 'period2', label: 'Period 2' },
+        { key: 'period3', label: 'Period 3' },
+        { key: 'period4', label: 'Period 4' },
+        { key: 'recess', label: 'Recess' },
+        { key: 'period5', label: 'Period 5' },
+        { key: 'period6', label: 'Period 6' },
+        { key: 'period7', label: 'Period 7' },
+        { key: 'period8', label: 'Period 8' }
+    ];
+    
+    timingsDiv.innerHTML = periodNames.map(({ key, label }) => {
+        const timing = periodTimings[key] || { start: '', end: '' };
+        return `
+            <div class="timing-item">
+                <div class="timing-item-header">
+                    <h4>${label}</h4>
+                </div>
+                <div class="timing-inputs">
+                    <input type="time" id="timing-${key}-start" value="${timing.start}" />
+                    <input type="time" id="timing-${key}-end" value="${timing.end}" />
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+// Show view
+function showView(viewId) {
+    document.querySelectorAll('.view').forEach(view => {
+        view.classList.remove('active');
+    });
+    document.getElementById(viewId).classList.add('active');
+    
+    if (viewId === 'widget-view') {
+        updateWidgetView();
+    } else if (viewId === 'edit-view') {
+        updateEditView();
+    } else if (viewId === 'week-view') {
+        updateWeekView();
+    } else if (viewId === 'timings-view') {
+        updateTimingsView();
+    }
+}
+
+// Show modal
+function showModal() {
+    document.getElementById('period-modal').classList.add('active');
+}
+
+// Hide modal
+function hideModal() {
+    document.getElementById('period-modal').classList.remove('active');
+    document.getElementById('period-form').reset();
+    document.getElementById('edit-index').value = '';
+    document.getElementById('modal-title').textContent = 'Add Period';
+    document.getElementById('timing-preview').classList.remove('visible');
+}
+
+// Update timing preview
+function updateTimingPreview() {
+    const periodNum = document.getElementById('period-number').value;
+    const preview = document.getElementById('timing-preview');
+    
+    if (!periodNum) {
+        preview.classList.remove('visible');
+        return;
+    }
+    
+    const timingKey = `period${periodNum}`;
+    const timing = periodTimings[timingKey];
+    
+    if (timing) {
+        preview.innerHTML = `
+            <strong>Period ${periodNum}:</strong> 
+            ${formatTime(timing.start)} - ${formatTime(timing.end)}
+        `;
+        preview.classList.add('visible');
+    } else {
+        preview.classList.remove('visible');
+    }
+}
+
+// Add period
+function addPeriod() {
+    document.getElementById('modal-title').textContent = 'Add Period';
+    document.getElementById('edit-index').value = '';
+    document.getElementById('period-day').value = currentDay;
+    showModal();
+}
+
+// Edit period
+function editPeriod(index) {
+    const period = timetable[currentDay][index];
+    document.getElementById('modal-title').textContent = 'Edit Period';
+    document.getElementById('edit-index').value = index;
+    document.getElementById('edit-day').value = currentDay;
+    document.getElementById('period-day').value = currentDay;
+    document.getElementById('period-subject').value = period.subject;
+    document.getElementById('period-number').value = period.periodNum || '';
+    document.getElementById('period-substituted').checked = period.substituted || false;
+    updateTimingPreview();
+    showModal();
+}
+
+// Delete period
+function deletePeriod(index) {
+    if (confirm('Delete this period?')) {
+        timetable[currentDay].splice(index, 1);
+        saveTimetable();
+        
+        setTimeout(() => {
+            updateEditView();
+            updateWidgetView();
+            if (document.getElementById('week-view').classList.contains('active')) {
+                updateWeekView();
+            }
+        }, 0);
+    }
+}
+
+// Clear day
+function clearDay() {
+    if (confirm(`Clear all periods for ${currentDay}?`)) {
+        timetable[currentDay] = [];
+        saveTimetable();
+        
+        updateEditView();
+        updateWidgetView();
+        if (document.getElementById('week-view').classList.contains('active')) {
+            updateWeekView();
+        }
+    }
+}
+
+// Save period
+function savePeriod(e) {
+    e.preventDefault();
+    
+    const subject = document.getElementById('period-subject').value;
+    const periodNum = parseInt(document.getElementById('period-number').value);
+    const selectedDay = document.getElementById('period-day').value;
+    const editIndex = document.getElementById('edit-index').value;
+    const editDay = document.getElementById('edit-day').value;
+    const substituted = document.getElementById('period-substituted').checked;
+    
+    const timingKey = `period${periodNum}`;
+    const timing = periodTimings[timingKey];
+    
+    if (!timing) {
+        alert('Please configure timing for this period in Period Timings settings first.');
+        return;
+    }
+    
+    const period = {
+        subject: subject,
+        start: timing.start,
+        end: timing.end,
+        room: `Period ${periodNum}`,
+        periodNum: periodNum,
+        substituted: substituted
+    };
+    
+    if (editIndex !== '') {
+        const dayToEdit = editDay || currentDay;
+        
+        if (dayToEdit !== selectedDay) {
+            timetable[dayToEdit].splice(parseInt(editIndex), 1);
+            
+            if (!timetable[selectedDay]) {
+                timetable[selectedDay] = [];
+            }
+            timetable[selectedDay].push(period);
+        } else {
+            timetable[dayToEdit][parseInt(editIndex)] = period;
+        }
+    } else {
+        if (!timetable[selectedDay]) {
+            timetable[selectedDay] = [];
+        }
+        timetable[selectedDay].push(period);
+    }
+    
+    saveTimetable();
+    hideModal();
+    
+    if (selectedDay === currentDay || editDay === currentDay) {
+        updateEditView();
+    }
+    updateWidgetView();
+    if (document.getElementById('week-view').classList.contains('active')) {
+        updateWeekView();
+    }
+}
+
+// Reset to empty
+function resetToDefault() {
+    if (confirm('Clear entire timetable? This will delete ALL periods from ALL days.')) {
+        Object.keys(timetable).forEach(day => {
+            timetable[day] = [];
+        });
+        saveTimetable();
+        
+        updateEditView();
+        updateWidgetView();
+        if (document.getElementById('week-view').classList.contains('active')) {
+            updateWeekView();
+        }
+        
+        alert('Entire timetable cleared!');
+    }
+}
+
+// Save period timings from inputs
+function saveTimingsFromInputs() {
+    const keys = ['period1', 'period2', 'period3', 'period4', 'recess', 'period5', 'period6', 'period7', 'period8'];
+    
+    keys.forEach(key => {
+        const start = document.getElementById(`timing-${key}-start`).value;
+        const end = document.getElementById(`timing-${key}-end`).value;
+        periodTimings[key] = { start, end };
+    });
+    
+    savePeriodTimings();
+    alert('Period timings saved!');
+}
+
+// Apply timings to schedule
+function applyTimingsToSchedule() {
+    if (!confirm('This will update all period timings in your schedule. Continue?')) return;
+    
+    const periodMap = {
+        1: 'period1', 2: 'period2', 3: 'period3', 4: 'period4',
+        5: 'period5', 6: 'period6', 7: 'period7', 8: 'period8'
+    };
+    
+    Object.keys(timetable).forEach(day => {
+        timetable[day].forEach(period => {
+            if (period.periodNum && periodMap[period.periodNum]) {
+                const timingKey = periodMap[period.periodNum];
+                const timing = periodTimings[timingKey];
+                if (timing) {
+                    period.start = timing.start;
+                    period.end = timing.end;
+                }
+            }
+        });
+    });
+    
+    saveTimetable();
+    
+    updateEditView();
+    updateWidgetView();
+    if (document.getElementById('week-view').classList.contains('active')) {
+        updateWeekView();
+    }
+    
+    alert('Schedule updated with new timings!');
+    showView('widget-view');
+}
+
+// Initialize
+document.addEventListener('DOMContentLoaded', () => {
+    loadTimetable();
+    loadPeriodTimings();
+    loadRecessPosition();
+    loadUserName();
+    checkNotificationPermission();
+    
+    updateWidgetView();
+    setInterval(updateWidgetView, 30000);
+    
+    // Event listeners
+    document.getElementById('edit-btn').addEventListener('click', () => {
+        showView('edit-view');
+    });
+    
+    document.getElementById('week-view-btn').addEventListener('click', () => {
+        showView('week-view');
+    });
+    
+    document.getElementById('back-btn').addEventListener('click', () => {
+        showView('widget-view');
+    });
+    
+    document.getElementById('back-from-week-btn').addEventListener('click', () => {
+        showView('widget-view');
+    });
+    
+    document.getElementById('timings-btn').addEventListener('click', () => {
+        showView('timings-view');
+    });
+    
+    document.getElementById('back-from-timings-btn').addEventListener('click', () => {
+        showView('edit-view');
+    });
+    
+    document.getElementById('add-period-btn').addEventListener('click', addPeriod);
+    document.getElementById('cancel-btn').addEventListener('click', hideModal);
+    document.getElementById('period-form').addEventListener('submit', savePeriod);
+    document.getElementById('period-number').addEventListener('change', updateTimingPreview);
+    
+    const headerTitle = document.querySelector('#widget-view .header h1');
+    if (headerTitle) {
+        headerTitle.addEventListener('click', changeUserName);
+        headerTitle.style.cursor = 'pointer';
+    }
+    
+    document.getElementById('clear-day-btn').addEventListener('click', clearDay);
+    document.getElementById('reset-default-btn').addEventListener('click', resetToDefault);
+    document.getElementById('save-timings-btn').addEventListener('click', saveTimingsFromInputs);
+    document.getElementById('apply-timings-btn').addEventListener('click', applyTimingsToSchedule);
+    document.getElementById('notifications-btn').addEventListener('click', requestNotifications);
+    
+    // Recess position selector
+    document.getElementById('recess-position').addEventListener('change', (e) => {
+        recessPosition = parseInt(e.target.value);
+        saveRecessPosition();
+        updateWeekView();
+        alert('Recess position updated! Week view refreshed.');
+    });
+    
+    // Day tabs
+    document.querySelectorAll('.day-tab').forEach(tab => {
+        tab.addEventListener('click', () => {
+            document.querySelectorAll('.day-tab').forEach(t => t.classList.remove('active'));
+            tab.classList.add('active');
+            currentDay = tab.dataset.day;
+            updateEditView();
+            if (currentDay === getCurrentDay()) {
+                updateWidgetView();
+            }
+        });
+    });
+    
+    // Service worker registration
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/sw.js').catch(err => {
+            console.log('Service worker registration failed:', err);
+        });
+    }
+});

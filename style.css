@@ -1,0 +1,895 @@
+:root {
+    --primary: #6366f1;
+    --primary-dark: #4f46e5;
+    --secondary: #8b5cf6;
+    --bg: #f8f9fa;
+    --card-bg: #ffffff;
+    --text: #1f2937;
+    --text-light: #6b7280;
+    --border: #e5e7eb;
+    --shadow: rgba(0, 0, 0, 0.1);
+    --success: #10b981;
+    --warning: #f59e0b;
+    --danger: #ef4444;
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+}
+
+#app {
+    max-width: 100%;
+    margin: 0 auto;
+    min-height: 100vh;
+}
+
+.view {
+    display: none;
+    padding: 16px;
+    animation: fadeIn 0.2s;
+}
+
+.view.active {
+    display: block;
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+.header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 20px;
+    padding: 12px 0;
+}
+
+.header h1,
+.header h2 {
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--text);
+    cursor: pointer;
+}
+
+.header-actions {
+    display: flex;
+    gap: 10px;
+}
+
+.icon-btn {
+    width: 44px;
+    height: 44px;
+    border: none;
+    background: var(--card-bg);
+    border-radius: 12px;
+    font-size: 20px;
+    cursor: pointer;
+    transition: all 0.2s;
+    box-shadow: 0 2px 4px var(--shadow);
+}
+
+.icon-btn:active {
+    transform: scale(0.95);
+}
+
+.time-display {
+    text-align: center;
+    margin-bottom: 20px;
+}
+
+#current-time {
+    font-size: 48px;
+    font-weight: 700;
+    color: var(--primary);
+    margin-bottom: 4px;
+}
+
+#current-day {
+    font-size: 16px;
+    color: var(--text-light);
+    font-weight: 500;
+}
+
+.period-cards-row {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 12px;
+}
+
+.period-card {
+    background: var(--card-bg);
+    border-radius: 16px;
+    padding: 16px;
+    box-shadow: 0 2px 8px var(--shadow);
+    transition: all 0.3s;
+    flex: 1;
+    min-width: 0;
+}
+
+.period-card.current-period {
+    background: linear-gradient(135deg, var(--primary) 0%, var(--secondary) 100%);
+    color: white;
+}
+
+.period-card.current-period.substituted {
+    background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+    color: white;
+}
+
+.period-card.next-period {
+    border: 2px solid var(--border);
+}
+
+.period-card.next-period.substituted {
+    background: #fee2e2;
+    border: 2px solid #ef4444;
+    color: #dc2626;
+}
+
+.period-label {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1.2px;
+    opacity: 0.8;
+    margin-bottom: 8px;
+    line-height: 1;
+}
+
+.period-name {
+    font-size: 20px;
+    font-weight: 700;
+    margin-bottom: 6px;
+    line-height: 1.2;
+}
+
+.period-time {
+    font-size: 13px;
+    opacity: 0.9;
+    margin-bottom: 3px;
+    line-height: 1.3;
+}
+
+.period-room {
+    font-size: 12px;
+    opacity: 0.8;
+    line-height: 1.3;
+}
+
+.time-remaining {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.3);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+}
+
+.next-period .period-label {
+    color: var(--primary);
+}
+
+.today-schedule {
+    margin-top: 16px;
+}
+
+.today-schedule h3 {
+    font-size: 18px;
+    margin-bottom: 12px;
+    color: var(--text);
+    line-height: 1.2;
+}
+
+.schedule-item {
+    background: var(--card-bg);
+    border-radius: 8px;
+    padding: 8px 12px;
+    margin-bottom: 6px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border: 2px solid var(--border);
+}
+
+.schedule-item.active {
+    border-color: var(--primary);
+    background: #eef2ff;
+}
+
+.schedule-item.substituted {
+    border-color: #ef4444;
+    background: #fee2e2;
+}
+
+.schedule-item.substituted .schedule-item-name {
+    color: #dc2626;
+}
+
+.schedule-item.substituted .schedule-item-time {
+    color: #dc2626;
+}
+
+.schedule-item-info {
+    flex: 1;
+}
+
+.schedule-item-name {
+    font-weight: 600;
+    font-size: 14px;
+    color: var(--text);
+    line-height: 1.2;
+    margin-bottom: 2px;
+}
+
+.schedule-item-room {
+    font-size: 12px;
+    color: var(--text-light);
+    line-height: 1.3;
+}
+
+.schedule-item-time {
+    font-size: 13px;
+    color: var(--text-light);
+    white-space: nowrap;
+    font-weight: 500;
+}
+
+.empty-state {
+    text-align: center;
+    padding: 40px 20px;
+    color: var(--text-light);
+}
+
+.day-tabs {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 16px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+}
+
+.day-tab {
+    padding: 10px 16px;
+    border: 2px solid var(--border);
+    background: var(--card-bg);
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text);
+    cursor: pointer;
+    transition: all 0.2s;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+
+.day-tab:active {
+    transform: scale(0.95);
+}
+
+.day-tab.active {
+    background: var(--primary);
+    color: white;
+    border-color: var(--primary);
+}
+
+#periods-list {
+    margin-bottom: 16px;
+}
+
+.period-item {
+    background: var(--card-bg);
+    border-radius: 8px;
+    padding: 8px 10px;
+    margin-bottom: 6px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border: 2px solid var(--border);
+}
+
+.period-item-info {
+    flex: 1;
+}
+
+.period-item-info h4 {
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 2px;
+}
+
+.period-item-info p {
+    font-size: 12px;
+    color: var(--text-light);
+    line-height: 1.3;
+}
+
+.period-item-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.period-item-actions button {
+    padding: 6px 10px;
+    font-size: 12px;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    font-weight: 600;
+    transition: all 0.2s;
+}
+
+.edit-period-btn {
+    background: var(--primary);
+    color: white;
+}
+
+.delete-period-btn {
+    background: var(--danger);
+    color: white;
+}
+
+.edit-period-btn:active,
+.delete-period-btn:active {
+    transform: scale(0.95);
+}
+
+.actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.button-row-three {
+    display: flex;
+    gap: 8px;
+    width: 100%;
+}
+
+.compact-btn {
+    flex: 1;
+    padding: 10px 8px;
+    background: var(--card-bg);
+    border: 2px solid var(--border);
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+    cursor: pointer;
+    transition: all 0.2s;
+    white-space: nowrap;
+}
+
+.compact-btn:hover {
+    border-color: var(--primary);
+}
+
+.compact-btn:active {
+    transform: scale(0.97);
+}
+
+.compact-btn.notifications-active {
+    background: var(--success);
+    color: white;
+    border-color: var(--success);
+}
+
+.compact-btn-primary {
+    flex: 1;
+    padding: 10px 8px;
+    background: white;
+    color: var(--text);
+    border: 2px solid var(--border);
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    white-space: nowrap;
+}
+
+.compact-btn-primary:active {
+    transform: scale(0.97);
+    background: #f9fafb;
+}
+
+.compact-btn.btn-dark {
+    background: var(--primary);
+    color: white;
+    border-color: var(--primary);
+}
+
+.compact-btn.btn-dark:active {
+    background: var(--primary-dark);
+}
+
+.week-view-floating-btn {
+    position: fixed;
+    bottom: 20px;
+    right: 20px;
+    padding: 14px 20px;
+    background: var(--primary);
+    color: white;
+    border: none;
+    border-radius: 50px;
+    font-size: 16px;
+    font-weight: 600;
+    box-shadow: 0 4px 12px rgba(99, 102, 241, 0.4);
+    cursor: pointer;
+    transition: transform 0.2s, box-shadow 0.2s;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.week-view-floating-btn:active {
+    transform: scale(0.95);
+    box-shadow: 0 2px 8px rgba(99, 102, 241, 0.3);
+}
+
+.week-grid-container {
+    margin-bottom: 20px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+.week-grid {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--card-bg);
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 2px 8px var(--shadow);
+    table-layout: fixed;
+}
+
+.week-grid th:not(.period-header-th),
+.week-grid td:not(.period-header):not(.recess-cell-merged) {
+    width: calc((100% - 80px) / 6);
+}
+
+.week-grid thead {
+    background: linear-gradient(135deg, var(--primary) 0%, var(--secondary) 100%);
+    color: white;
+}
+
+.week-grid th {
+    padding: 16px 12px;
+    font-size: 15px;
+    font-weight: 700;
+    text-align: center;
+    border: 1px solid #4b5563;
+    vertical-align: middle;
+}
+
+.week-grid .period-header-th {
+    text-align: center;
+    padding: 16px 12px;
+    font-size: 14px;
+    letter-spacing: 0.5px;
+    min-width: 80px;
+}
+
+.week-grid .period-header {
+    text-align: center;
+    padding: 16px 12px;
+    font-weight: 700;
+    background: linear-gradient(135deg, var(--primary) 0%, var(--secondary) 100%);
+    color: white;
+    font-size: 15px;
+    white-space: nowrap;
+    min-width: 80px;
+}
+
+.week-grid .recess-row {
+    background: #f3f4f6;
+    height: 30px;
+}
+
+.week-grid .recess-row td {
+    border-top: 1px solid #4b5563 !important;
+    border-bottom: 1px solid #4b5563 !important;
+}
+
+.week-grid .recess-row .period-header {
+    background: #e5e7eb;
+    color: var(--text-light);
+    font-size: 13px;
+    letter-spacing: 1px;
+}
+
+.week-grid .recess-cell-merged {
+    background: #f9fafb;
+    padding: 8px;
+    text-align: center;
+    font-weight: 600;
+    color: var(--text-light);
+    font-size: 13px;
+    letter-spacing: 0.5px;
+    border-left: 1px solid #4b5563 !important;
+    border-right: 1px solid #4b5563 !important;
+}
+
+.week-grid tbody tr {
+    border-bottom: 1px solid #4b5563;
+}
+
+.week-grid tbody tr:last-child {
+    border-bottom: 1px solid #4b5563;
+}
+
+.week-grid td:nth-child(2),
+.week-grid td:nth-child(4),
+.week-grid td:nth-child(6) {
+    background-color: #ffffff !important;
+}
+
+.week-grid td:nth-child(3),
+.week-grid td:nth-child(5),
+.week-grid td:nth-child(7) {
+    background-color: #e8eaf0 !important;
+}
+
+.week-grid .recess-cell-merged {
+    background: #f3f4f6 !important;
+}
+
+.week-grid td {
+    padding: 18px 12px;
+    text-align: center;
+    border: 1px solid #4b5563;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
+    min-height: 60px;
+    vertical-align: middle;
+    line-height: 1.5;
+}
+
+.week-grid .period-cell {
+    position: relative;
+    cursor: default;
+    font-weight: 600;
+}
+
+.week-grid td.current {
+    background: linear-gradient(135deg, var(--primary) 0%, var(--secondary) 100%) !important;
+    color: white !important;
+    border: 3px solid var(--primary) !important;
+    animation: pulse 2s infinite;
+    font-weight: 700 !important;
+    font-size: 16px;
+}
+
+.week-grid td.next {
+    background: #fef3c7 !important;
+    border: 3px solid #fbbf24 !important;
+    color: var(--text) !important;
+    font-weight: 700 !important;
+    font-size: 16px;
+}
+
+.week-grid td.substituted {
+    background: #fee2e2 !important;
+    color: #dc2626 !important;
+    font-weight: 600 !important;
+}
+
+.week-grid td.substituted.current {
+    background: #fecaca !important;
+    border: 3px solid #dc2626 !important;
+    color: #991b1b !important;
+}
+
+.week-grid td.substituted.next {
+    background: #fee2e2 !important;
+    border: 3px solid #f87171 !important;
+    color: #dc2626 !important;
+}
+
+@keyframes pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.7); }
+    50% { box-shadow: 0 0 0 10px rgba(99, 102, 241, 0); }
+}
+
+.week-legend {
+    display: flex;
+    gap: 20px;
+    justify-content: center;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+}
+
+.legend-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+}
+
+.legend-color {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    border: 2px solid var(--border);
+}
+
+.legend-color.current {
+    background: linear-gradient(135deg, var(--primary) 0%, var(--secondary) 100%);
+    border-color: var(--primary);
+}
+
+.legend-color.next {
+    background: #fef3c7;
+    border-color: #fbbf24;
+}
+
+.legend-item span {
+    font-weight: 500;
+    color: var(--text);
+}
+
+.week-view-actions {
+    margin-top: 16px;
+    padding-bottom: 20px;
+    display: flex;
+    justify-content: flex-end;
+    padding: 0 0 20px 0;
+}
+
+.week-view-actions .compact-btn {
+    flex: 1;
+    max-width: calc((100% - 16px) / 3);
+}
+
+/* Compact Timings Page Styles */
+.recess-position-selector {
+    background: var(--card-bg);
+    padding: 12px;
+    border-radius: 10px;
+    margin-bottom: 12px;
+    border: 2px solid var(--border);
+}
+
+.recess-position-selector label {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 6px;
+    color: var(--text);
+}
+
+.recess-position-selector select {
+    width: 100%;
+    padding: 8px;
+    border: 2px solid var(--border);
+    border-radius: 8px;
+    font-size: 14px;
+    background: white;
+    color: var(--text);
+}
+
+#timings-list {
+    margin-bottom: 16px;
+}
+
+.timing-item {
+    background: var(--card-bg);
+    border-radius: 8px;
+    padding: 8px 12px;
+    margin-bottom: 6px;
+    border: 2px solid var(--border);
+}
+
+.timing-item-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6px;
+}
+
+.timing-item-header h4 {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.timing-inputs {
+    display: flex;
+    gap: 8px;
+}
+
+.timing-inputs input {
+    flex: 1;
+    padding: 6px 8px;
+    border: 2px solid var(--border);
+    border-radius: 6px;
+    font-size: 13px;
+}
+
+.timings-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.modal {
+    display: none;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(0, 0, 0, 0.5);
+    justify-content: center;
+    align-items: center;
+    z-index: 2000;
+    padding: 20px;
+}
+
+.modal.active {
+    display: flex;
+    animation: fadeIn 0.2s;
+}
+
+.modal-content {
+    background: white;
+    border-radius: 16px;
+    padding: 24px;
+    max-width: 400px;
+    width: 100%;
+    max-height: 90vh;
+    overflow-y: auto;
+}
+
+.modal-content h3 {
+    margin-bottom: 20px;
+    font-size: 20px;
+}
+
+.modal-content label {
+    display: block;
+    margin-bottom: 6px;
+    font-weight: 600;
+    font-size: 14px;
+    color: var(--text);
+}
+
+.modal-content input[type="text"],
+.modal-content input[type="time"],
+.modal-content select {
+    width: 100%;
+    padding: 12px;
+    margin-bottom: 16px;
+    border: 2px solid var(--border);
+    border-radius: 10px;
+    font-size: 15px;
+    color: var(--text);
+}
+
+.checkbox-container {
+    margin: 16px 0;
+}
+
+.checkbox-label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    font-size: 15px;
+    color: var(--text);
+}
+
+.checkbox-label input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+    cursor: pointer;
+    accent-color: var(--primary);
+}
+
+.checkbox-label span {
+    user-select: none;
+}
+
+.timing-preview {
+    margin: 16px 0;
+    padding: 12px;
+    background: #f3f4f6;
+    border-radius: 8px;
+    font-size: 14px;
+    display: none;
+}
+
+.timing-preview.visible {
+    display: block;
+}
+
+.timing-preview strong {
+    color: var(--primary);
+}
+
+.modal-actions {
+    display: flex;
+    gap: 12px;
+    margin-top: 24px;
+}
+
+.modal-actions button {
+    flex: 1;
+    padding: 14px;
+    border: none;
+    border-radius: 12px;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+}
+
+.primary-btn {
+    background: var(--primary);
+    color: white;
+    padding: 14px;
+    border: none;
+    border-radius: 12px;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    width: 100%;
+}
+
+.secondary-btn {
+    background: var(--card-bg);
+    color: var(--text);
+    border: 2px solid var(--border);
+    padding: 14px;
+    border-radius: 12px;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s;
+    width: 100%;
+}
+
+.primary-btn:active {
+    background: var(--primary-dark);
+    transform: scale(0.98);
+}
+
+.modal-actions .secondary-btn:active {
+    transform: scale(0.98);
+}
+
+@media (min-width: 768px) {
+    #app {
+        max-width: 800px;
+    }
+    
+    .view {
+        padding: 24px;
+    }
+    
+    #current-time {
+        font-size: 56px;
+    }
+    
+    .period-card {
+        padding: 24px 20px;
+    }
+    
+    .period-card.current-period {
+        padding: 28px 20px;
+    }
+}
