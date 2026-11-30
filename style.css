@@ -43,6 +43,10 @@ body {
     display: block;
 }
 
+#widget-view {
+    padding: 8px;
+}
+
 @keyframes fadeIn {
     from { opacity: 0; }
     to { opacity: 1; }
@@ -52,8 +56,8 @@ body {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 20px;
-    padding: 12px 0;
+    margin-bottom: 12px;
+    padding: 4px 0;
 }
 
 .header h1,
@@ -87,7 +91,7 @@ body {
 
 .time-display {
     text-align: center;
-    margin-bottom: 20px;
+    margin-bottom: 12px;
 }
 
 #current-time {
@@ -106,7 +110,7 @@ body {
 .period-cards-row {
     display: flex;
     gap: 10px;
-    margin-bottom: 12px;
+    margin-bottom: 10px;
 }
 
 .period-card {
@@ -182,7 +186,7 @@ body {
 }
 
 .today-schedule {
-    margin-top: 16px;
+    margin-top: 10px;
 }
 
 .today-schedule h3 {
