@@ -1,23 +1,19 @@
-const CACHE_NAME = 'timetable-v3-movable-recess';
+const CACHE_NAME = 'timetable-v5-fast-sunday-fix';
 const urlsToCache = [
   '/',
   '/index.html',
   '/style.css',
   '/app-enhanced.js',
-  '/manifest.json'
+  '/manifest.json',
+  '/icon-192.png',
+  '/icon-512.png'
 ];
 
 self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE_NAME)
       .then(cache => cache.addAll(urlsToCache))
-  );
-});
-
-self.addEventListener('fetch', event => {
-  event.respondWith(
-    fetch(event.request)
-      .catch(() => caches.match(event.request))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -31,6 +27,33 @@ self.addEventListener('activate', event => {
           }
         })
       );
+    }).then(() => self.clients.claim())
+  );
+});
+
+// Cache-first: open instantly from device cache
+self.addEventListener('fetch', event => {
+  event.respondWith(
+    caches.match(event.request).then(cachedResponse => {
+      if (cachedResponse) {
+        fetch(event.request).then(response => {
+          if (response && response.ok) {
+            caches.open(CACHE_NAME).then(cache => {
+              cache.put(event.request, response);
+            });
+          }
+        }).catch(() => {});
+        return cachedResponse;
+      }
+      return fetch(event.request).then(response => {
+        if (response && response.ok && event.request.method === 'GET') {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then(cache => {
+            cache.put(event.request, clone);
+          });
+        }
+        return response;
+      });
     })
   );
 });

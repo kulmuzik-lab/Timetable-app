@@ -177,7 +177,7 @@ function formatTimeRemaining(minutes) {
 
 function getCurrentDay() {
     const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-    return days[new Date().getDate() % 7] || 'monday';
+    return days[new Date().getDay()];
 }
 
 function getCurrentTimeInMinutes() {
@@ -866,9 +866,11 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
     
-    // Service worker registration
+    // Service worker: register + activate quickly for fast installed-app opens
     if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('/sw.js').catch(err => {
+        navigator.serviceWorker.register('/sw.js').then(reg => {
+            reg.update();
+        }).catch(err => {
             console.log('Service worker registration failed:', err);
         });
     }
