@@ -261,7 +261,7 @@ function reminderOptions(body, tag) {
         badge: '/icon-192.png',
         tag: tag || 'period-reminder',
         renotify: true,
-        requireInteraction: true,
+        requireInteraction: false,
         silent: false,
         vibrate: [250, 100, 250, 100, 250],
         data: { url: '/' }
@@ -358,17 +358,14 @@ function getNextReminderDelayMs() {
     const day = getCurrentDay();
     const periods = (timetable[day] || []).slice().sort((a, b) => timeToMinutes(a.start) - timeToMinutes(b.start));
     const now = new Date();
-    const currentMinutes = now.getHours() * 60 + now.getMinutes();
-    const currentSeconds = now.getSeconds();
 
     for (const period of periods) {
-        const reminderMinutes = timeToMinutes(period.start) - REMINDER_LEAD_MINUTES;
-        if (reminderMinutes > currentMinutes) {
-            return ((reminderMinutes - currentMinutes) * 60 - currentSeconds) * 1000;
-        }
-        if (reminderMinutes === currentMinutes && currentSeconds < 50) {
-            return 500;
-        }
+        if (period.substituted || !period.start) continue;
+        const reminderAt = periodStartDate(period, now).getTime() - REMINDER_LEAD_MINUTES * 60 * 1000;
+        const delay = reminderAt - now.getTime();
+        if (delay > 0) return delay;
+        const startDelay = periodStartDate(period, now).getTime() - now.getTime();
+        if (startDelay > 0) return 500;
     }
     return null;
 }
@@ -455,37 +452,51 @@ function updateNotificationButton() {
     }
 }
 
+function localDateKey(date = new Date()) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+}
+
+function periodStartDate(period, baseDate = new Date()) {
+    const [hours, minutes] = (period.start || '00:00').split(':').map(Number);
+    const start = new Date(baseDate);
+    start.setHours(hours, minutes, 0, 0);
+    return start;
+}
+
+function minutesUntil(date, now = new Date()) {
+    return Math.ceil((date.getTime() - now.getTime()) / 60000);
+}
+
 function checkUpcomingPeriods() {
     if (!notificationsEnabled) return;
 
     const day = getCurrentDay();
     const periods = timetable[day] || [];
-    const currentMinutes = getCurrentTimeInMinutes();
-    const todayKey = new Date().toISOString().slice(0, 10);
+    const now = new Date();
+    const todayKey = localDateKey(now);
 
     periods.forEach(period => {
-        if (period.substituted) return;
+        if (period.substituted || !period.start) return;
 
-        const startMinutes = timeToMinutes(period.start);
-        const timeUntilStart = startMinutes - currentMinutes;
+        const start = periodStartDate(period, now);
+        const msUntilStart = start.getTime() - now.getTime();
         const notificationKey = `${todayKey}-${day}-${period.start}-${period.subject}`;
 
-        if (timeUntilStart > 0 && timeUntilStart <= REMINDER_LEAD_MINUTES) {
+        if (msUntilStart > 0 && msUntilStart <= REMINDER_LEAD_MINUTES * 60 * 1000) {
             if (!notifiedPeriods.has(notificationKey)) {
+                const mins = Math.max(1, minutesUntil(start, now));
                 sendNotification(
                     'Next period soon',
-                    `${period.subject}${period.room ? ' · ' + period.room : ''} starts in ${timeUntilStart} min (${formatTime(period.start)})`,
+                    `${period.subject}${period.room ? ' · ' + period.room : ''} starts in ${mins} min (${formatTime(period.start)})`,
                     notificationKey
                 );
                 notifiedPeriods.add(notificationKey);
                 saveNotifiedKeys();
                 persistReminderState();
             }
-        }
-
-        if (timeUntilStart < -60) {
-            notifiedPeriods.delete(notificationKey);
-            saveNotifiedKeys();
         }
     });
 }
@@ -801,9 +812,11 @@ function hideModal() {
 }
 
 // Update timing preview
-function updateTimingPreview() {
+function updateTimingPreview(fillFromPeriod = false) {
     const periodNum = document.getElementById('period-number').value;
     const preview = document.getElementById('timing-preview');
+    const startInput = document.getElementById('period-start');
+    const endInput = document.getElementById('period-end');
     
     if (!periodNum) {
         preview.classList.remove('visible');
@@ -814,9 +827,13 @@ function updateTimingPreview() {
     const timing = periodTimings[timingKey];
     
     if (timing) {
+        if (fillFromPeriod && startInput && endInput) {
+            startInput.value = timing.start;
+            endInput.value = timing.end;
+        }
         preview.innerHTML = `
             <strong>Period ${periodNum}:</strong> 
-            ${formatTime(timing.start)} - ${formatTime(timing.end)}
+            ${formatTime((startInput && startInput.value) || timing.start)} - ${formatTime((endInput && endInput.value) || timing.end)}
         `;
         preview.classList.add('visible');
     } else {
@@ -829,6 +846,8 @@ function addPeriod() {
     document.getElementById('modal-title').textContent = 'Add Period';
     document.getElementById('edit-index').value = '';
     document.getElementById('period-day').value = currentDay;
+    document.getElementById('period-start').value = '';
+    document.getElementById('period-end').value = '';
     showModal();
 }
 
@@ -841,8 +860,10 @@ function editPeriod(index) {
     document.getElementById('period-day').value = currentDay;
     document.getElementById('period-subject').value = period.subject;
     document.getElementById('period-number').value = period.periodNum || '';
+    document.getElementById('period-start').value = period.start || '';
+    document.getElementById('period-end').value = period.end || '';
     document.getElementById('period-substituted').checked = period.substituted || false;
-    updateTimingPreview();
+    updateTimingPreview(false);
     showModal();
 }
 
@@ -889,16 +910,18 @@ function savePeriod(e) {
     
     const timingKey = `period${periodNum}`;
     const timing = periodTimings[timingKey];
+    const start = document.getElementById('period-start').value || (timing && timing.start);
+    const end = document.getElementById('period-end').value || (timing && timing.end);
     
-    if (!timing) {
-        alert('Please configure timing for this period in Period Timings settings first.');
+    if (!start || !end) {
+        alert('Please set a start and end time for this period.');
         return;
     }
     
     const period = {
         subject: subject,
-        start: timing.start,
-        end: timing.end,
+        start: start,
+        end: end,
         room: `Period ${periodNum}`,
         periodNum: periodNum,
         substituted: substituted
@@ -1015,7 +1038,10 @@ document.addEventListener('DOMContentLoaded', () => {
     persistReminderState();
     registerBackgroundReminderSync();
     scheduleExactReminderCheck();
-    setInterval(updateWidgetView, 15000);
+    setInterval(() => {
+        updateWidgetView();
+        checkUpcomingPeriods();
+    }, 10000);
     document.addEventListener('visibilitychange', () => {
         if (!document.hidden) {
             updateWidgetView();
@@ -1052,7 +1078,11 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('add-period-btn').addEventListener('click', addPeriod);
     document.getElementById('cancel-btn').addEventListener('click', hideModal);
     document.getElementById('period-form').addEventListener('submit', savePeriod);
-    document.getElementById('period-number').addEventListener('change', updateTimingPreview);
+    document.getElementById('period-number').addEventListener('change', () => updateTimingPreview(true));
+    document.getElementById('period-start').addEventListener('change', () => updateTimingPreview(false));
+    document.getElementById('period-end').addEventListener('change', () => updateTimingPreview(false));
+    document.getElementById('period-start').addEventListener('input', () => updateTimingPreview(false));
+    document.getElementById('period-end').addEventListener('input', () => updateTimingPreview(false));
     
     const headerTitle = document.querySelector('#widget-view .header h1');
     if (headerTitle) {

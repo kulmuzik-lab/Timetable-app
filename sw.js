@@ -1,4 +1,4 @@
-const CACHE_NAME = 'timetable-v6-period-reminders';
+const CACHE_NAME = 'timetable-v7-reminder-window';
 const urlsToCache = [
   '/',
   '/index.html',
@@ -162,27 +162,29 @@ async function checkAndNotifyReminders() {
   const day = getCurrentDayName();
   const periods = state.timetable[day] || [];
   const now = new Date();
-  const currentMinutes = now.getHours() * 60 + now.getMinutes();
-  const todayKey = now.toISOString().slice(0, 10);
+  const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const notified = new Set(state.notifiedPeriods || []);
   const lead = state.leadMinutes || REMINDER_LEAD_MINUTES;
   let changed = false;
 
   for (const period of periods) {
-    if (period.substituted) continue;
+    if (period.substituted || !period.start) continue;
 
-    const startMinutes = timeToMinutes(period.start);
-    const timeUntilStart = startMinutes - currentMinutes;
+    const [hours, minutes] = period.start.split(':').map(Number);
+    const start = new Date(now);
+    start.setHours(hours, minutes, 0, 0);
+    const msUntilStart = start.getTime() - now.getTime();
+    const timeUntilStart = Math.max(1, Math.ceil(msUntilStart / 60000));
     const key = `${todayKey}-${day}-${period.start}-${period.subject}`;
 
-    if (timeUntilStart > 0 && timeUntilStart <= lead && !notified.has(key)) {
+    if (msUntilStart > 0 && msUntilStart <= lead * 60 * 1000 && !notified.has(key)) {
       await self.registration.showNotification('Next period soon', {
         body: `${period.subject}${period.room ? ' · ' + period.room : ''} starts in ${timeUntilStart} min (${formatTime(period.start)})`,
         icon: '/icon-192.png',
         badge: '/icon-192.png',
         tag: key,
         renotify: true,
-        requireInteraction: true,
+        requireInteraction: false,
         silent: false,
         vibrate: [250, 100, 250, 100, 250],
         data: { url: '/' }
