@@ -87,6 +87,7 @@ function loadTimetable() {
 // Save timetable to localStorage
 function saveTimetable() {
     localStorage.setItem('timetable', JSON.stringify(timetable));
+    persistReminderState();
 }
 
 // Load period timings
@@ -100,6 +101,7 @@ function loadPeriodTimings() {
 // Save period timings
 function savePeriodTimings() {
     localStorage.setItem('periodTimings', JSON.stringify(periodTimings));
+    persistReminderState();
 }
 
 // Load recess position
@@ -185,28 +187,253 @@ function getCurrentTimeInMinutes() {
     return now.getHours() * 60 + now.getMinutes();
 }
 
-// Notification functions
-async function requestNotifications() {
-    if (!('Notification' in window)) {
-        alert('This browser does not support notifications');
+// Notification / reminder helpers
+const REMINDER_DB = 'timetable-reminders';
+const REMINDER_LEAD_MINUTES = 5;
+let reminderTimerId = null;
+
+function isIosDevice() {
+    return /iphone|ipad|ipod/i.test(navigator.userAgent);
+}
+
+function isStandaloneApp() {
+    return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+}
+
+function openReminderDb() {
+    return new Promise((resolve, reject) => {
+        const request = indexedDB.open(REMINDER_DB, 1);
+        request.onupgradeneeded = () => {
+            const db = request.result;
+            if (!db.objectStoreNames.contains('state')) {
+                db.createObjectStore('state');
+            }
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+}
+
+function loadNotifiedKeys() {
+    try {
+        const saved = JSON.parse(localStorage.getItem('notifiedPeriods') || '[]');
+        notifiedPeriods = new Set(Array.isArray(saved) ? saved : []);
+    } catch (error) {
+        notifiedPeriods = new Set();
+    }
+}
+
+function saveNotifiedKeys() {
+    localStorage.setItem('notifiedPeriods', JSON.stringify([...notifiedPeriods]));
+}
+
+async function persistReminderState() {
+    try {
+        const db = await openReminderDb();
+        await new Promise((resolve, reject) => {
+            const tx = db.transaction('state', 'readwrite');
+            tx.objectStore('state').put({
+                timetable,
+                notificationsEnabled,
+                notifiedPeriods: [...notifiedPeriods],
+                leadMinutes: REMINDER_LEAD_MINUTES,
+                updatedAt: Date.now()
+            }, 'app');
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+        });
+        db.close();
+    } catch (error) {
+        console.log('Reminder state save skipped:', error);
+    }
+
+    if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage({ type: 'SYNC_REMINDERS' });
+    }
+    scheduleExactReminderCheck();
+    scheduleBackgroundReminders();
+}
+
+function reminderOptions(body, tag) {
+    return {
+        body,
+        icon: '/icon-192.png',
+        badge: '/icon-192.png',
+        tag: tag || 'period-reminder',
+        renotify: true,
+        requireInteraction: true,
+        silent: false,
+        vibrate: [250, 100, 250, 100, 250],
+        data: { url: '/' }
+    };
+}
+
+async function sendNotification(title, body, tag) {
+    if (!notificationsEnabled || !('Notification' in window) || Notification.permission !== 'granted') {
+        return false;
+    }
+
+    const options = reminderOptions(body, tag);
+
+    try {
+        if ('serviceWorker' in navigator) {
+            const registration = await navigator.serviceWorker.ready;
+            await registration.showNotification(title, options);
+            return true;
+        }
+        new Notification(title, options);
+        return true;
+    } catch (error) {
+        console.error('Notification error:', error);
+        try {
+            new Notification(title, options);
+            return true;
+        } catch (fallbackError) {
+            console.error('Notification fallback error:', fallbackError);
+            return false;
+        }
+    }
+}
+
+async function registerBackgroundReminderSync() {
+    if (!notificationsEnabled || !('serviceWorker' in navigator)) return;
+    try {
+        const registration = await navigator.serviceWorker.ready;
+        if ('periodicSync' in registration) {
+            await registration.periodicSync.register('period-reminders', {
+                minInterval: 15 * 60 * 1000
+            });
+        }
+    } catch (error) {
+        console.log('Periodic reminder sync unavailable:', error);
+    }
+}
+
+async function scheduleBackgroundReminders() {
+    if (!notificationsEnabled || !('Notification' in window) || Notification.permission !== 'granted') {
         return;
     }
-    
+    if (!('serviceWorker' in navigator) || typeof TimestampTrigger === 'undefined') {
+        return;
+    }
+
+    try {
+        const registration = await navigator.serviceWorker.ready;
+        const existing = await registration.getNotifications({ includeTriggered: true });
+        existing.forEach(notification => {
+            if (notification.tag && notification.data && notification.data.scheduled) {
+                notification.close();
+            }
+        });
+
+        const now = Date.now();
+        const day = getCurrentDay();
+        const periods = timetable[day] || [];
+
+        for (const period of periods) {
+            if (period.substituted) continue;
+            const start = new Date();
+            const [hours, minutes] = period.start.split(':').map(Number);
+            start.setHours(hours, minutes, 0, 0);
+            const fireAt = start.getTime() - REMINDER_LEAD_MINUTES * 60 * 1000;
+            if (fireAt <= now) continue;
+
+            const mins = Math.max(1, Math.round((start.getTime() - fireAt) / 60000));
+            const todayKey = new Date().toISOString().slice(0, 10);
+            await registration.showNotification('Next period soon', {
+                ...reminderOptions(
+                    `${period.subject}${period.room ? ' · ' + period.room : ''} starts in ${mins} min (${formatTime(period.start)})`,
+                    `${todayKey}-${day}-${period.start}-${period.subject}`
+                ),
+                data: { url: '/', scheduled: true },
+                showTrigger: new TimestampTrigger(fireAt)
+            });
+        }
+    } catch (error) {
+        console.log('Scheduled notifications unavailable:', error);
+    }
+}
+
+function getNextReminderDelayMs() {
+    const day = getCurrentDay();
+    const periods = (timetable[day] || []).slice().sort((a, b) => timeToMinutes(a.start) - timeToMinutes(b.start));
+    const now = new Date();
+    const currentMinutes = now.getHours() * 60 + now.getMinutes();
+    const currentSeconds = now.getSeconds();
+
+    for (const period of periods) {
+        const reminderMinutes = timeToMinutes(period.start) - REMINDER_LEAD_MINUTES;
+        if (reminderMinutes > currentMinutes) {
+            return ((reminderMinutes - currentMinutes) * 60 - currentSeconds) * 1000;
+        }
+        if (reminderMinutes === currentMinutes && currentSeconds < 50) {
+            return 500;
+        }
+    }
+    return null;
+}
+
+function scheduleExactReminderCheck() {
+    if (reminderTimerId) {
+        clearTimeout(reminderTimerId);
+        reminderTimerId = null;
+    }
+    if (!notificationsEnabled) return;
+
+    const delay = getNextReminderDelayMs();
+    if (delay == null) return;
+
+    reminderTimerId = setTimeout(() => {
+        checkUpcomingPeriods();
+        scheduleExactReminderCheck();
+    }, Math.max(500, delay));
+}
+
+async function requestNotifications() {
+    if (!('Notification' in window)) {
+        alert('This browser does not support notifications. Open the installed Home Screen app.');
+        return;
+    }
+
+    if (isIosDevice() && !isStandaloneApp()) {
+        alert('On iPhone, add this app to the Home Screen first. Then open the installed app and tap Notify.');
+        return;
+    }
+
     if (notificationsEnabled) {
         notificationsEnabled = false;
         localStorage.setItem('notificationsEnabled', 'false');
+        persistReminderState();
         alert('🔕 Notifications disabled');
         updateNotificationButton();
-    } else {
-        const permission = await Notification.requestPermission();
-        if (permission === 'granted') {
-            notificationsEnabled = true;
-            localStorage.setItem('notificationsEnabled', 'true');
-            alert('✅ Notifications enabled! You will be alerted 5 minutes before each period.');
+        return;
+    }
+
+    const permission = await Notification.requestPermission();
+    if (permission === 'granted') {
+        notificationsEnabled = true;
+        localStorage.setItem('notificationsEnabled', 'true');
+        updateNotificationButton();
+        await persistReminderState();
+        await registerBackgroundReminderSync();
+
+        const shown = await sendNotification(
+            "Joel's Timetable",
+            'Reminders are on. You will be alerted 5 minutes before each period.',
+            'reminder-test'
+        );
+
+        if (shown) {
+            alert('✅ Notifications enabled. A test alert was sent. Lock the phone to check it on your watch.');
         } else {
-            notificationsEnabled = false;
-            alert('❌ Notifications denied. Enable them in browser settings to get alerts.');
+            alert('Permission granted, but the test alert could not be shown. Reopen the installed app and try again.');
         }
+        checkUpcomingPeriods();
+        scheduleExactReminderCheck();
+    } else {
+        notificationsEnabled = false;
+        localStorage.setItem('notificationsEnabled', 'false');
+        alert('❌ Notifications denied. Enable them in phone Settings for this app.');
         updateNotificationButton();
     }
 }
@@ -214,6 +441,8 @@ async function requestNotifications() {
 function checkNotificationPermission() {
     if ('Notification' in window && Notification.permission === 'granted') {
         notificationsEnabled = localStorage.getItem('notificationsEnabled') === 'true';
+    } else {
+        notificationsEnabled = false;
     }
     updateNotificationButton();
 }
@@ -226,56 +455,37 @@ function updateNotificationButton() {
     }
 }
 
-function sendNotification(title, body) {
-    if (!notificationsEnabled || !('Notification' in window) || Notification.permission !== 'granted') {
-        return;
-    }
-    
-    try {
-        const notification = new Notification(title, {
-            body: body,
-            icon: '/icon-192.png',
-            badge: '/icon-192.png',
-            tag: 'period-notification',
-            requireInteraction: false,
-            silent: false
-        });
-        
-        notification.onclick = function() {
-            window.focus();
-            this.close();
-        };
-    } catch (error) {
-        console.error('Notification error:', error);
-    }
-}
-
 function checkUpcomingPeriods() {
     if (!notificationsEnabled) return;
-    
+
     const day = getCurrentDay();
     const periods = timetable[day] || [];
     const currentMinutes = getCurrentTimeInMinutes();
-    
+    const todayKey = new Date().toISOString().slice(0, 10);
+
     periods.forEach(period => {
+        if (period.substituted) return;
+
         const startMinutes = timeToMinutes(period.start);
         const timeUntilStart = startMinutes - currentMinutes;
-        
-        if (timeUntilStart > 0 && timeUntilStart <= 5) {
-            const notificationKey = `${day}-${period.start}-${period.subject}`;
-            
+        const notificationKey = `${todayKey}-${day}-${period.start}-${period.subject}`;
+
+        if (timeUntilStart > 0 && timeUntilStart <= REMINDER_LEAD_MINUTES) {
             if (!notifiedPeriods.has(notificationKey)) {
                 sendNotification(
-                    '📚 Class Starting Soon',
-                    `${period.subject} starts in ${timeUntilStart} minutes`
+                    'Next period soon',
+                    `${period.subject}${period.room ? ' · ' + period.room : ''} starts in ${timeUntilStart} min (${formatTime(period.start)})`,
+                    notificationKey
                 );
                 notifiedPeriods.add(notificationKey);
+                saveNotifiedKeys();
+                persistReminderState();
             }
         }
-        
+
         if (timeUntilStart < -60) {
-            const notificationKey = `${day}-${period.start}-${period.subject}`;
             notifiedPeriods.delete(notificationKey);
+            saveNotifiedKeys();
         }
     });
 }
@@ -798,10 +1008,21 @@ document.addEventListener('DOMContentLoaded', () => {
     loadPeriodTimings();
     loadRecessPosition();
     loadUserName();
+    loadNotifiedKeys();
     checkNotificationPermission();
     
     updateWidgetView();
-    setInterval(updateWidgetView, 30000);
+    persistReminderState();
+    registerBackgroundReminderSync();
+    scheduleExactReminderCheck();
+    setInterval(updateWidgetView, 15000);
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) {
+            updateWidgetView();
+            checkUpcomingPeriods();
+            persistReminderState();
+        }
+    });
     
     // Event listeners
     document.getElementById('edit-btn').addEventListener('click', () => {
@@ -870,8 +1091,17 @@ document.addEventListener('DOMContentLoaded', () => {
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('/sw.js').then(reg => {
             reg.update();
+            persistReminderState();
+            registerBackgroundReminderSync();
         }).catch(err => {
             console.log('Service worker registration failed:', err);
+        });
+
+        navigator.serviceWorker.addEventListener('message', event => {
+            if (event.data && event.data.type === 'REMINDER_FIRED' && event.data.key) {
+                notifiedPeriods.add(event.data.key);
+                saveNotifiedKeys();
+            }
         });
     }
 });
