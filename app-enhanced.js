@@ -252,6 +252,75 @@ async function persistReminderState() {
     }
     scheduleExactReminderCheck();
     scheduleBackgroundReminders();
+    syncPushSubscription();
+}
+
+function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - base64String.length % 4) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; ++i) {
+        outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
+}
+
+async function getVapidPublicKey() {
+    const response = await fetch('/api/vapid-public-key');
+    if (!response.ok) throw new Error('Push server unavailable');
+    const data = await response.json();
+    return data.publicKey;
+}
+
+async function syncPushSubscription() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+        return false;
+    }
+    try {
+        const registration = await navigator.serviceWorker.ready;
+        let subscription = await registration.pushManager.getSubscription();
+
+        if (!notificationsEnabled) {
+            if (subscription) {
+                await fetch('/api/sync', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        subscription,
+                        timetable,
+                        notificationsEnabled: false,
+                        notifiedPeriods: [...notifiedPeriods],
+                        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata'
+                    })
+                });
+            }
+            return false;
+        }
+
+        const publicKey = await getVapidPublicKey();
+        if (!subscription) {
+            subscription = await registration.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: urlBase64ToUint8Array(publicKey)
+            });
+        }
+        const response = await fetch('/api/sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                subscription,
+                timetable,
+                notificationsEnabled,
+                notifiedPeriods: [...notifiedPeriods],
+                timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata'
+            })
+        });
+        return response.ok;
+    } catch (error) {
+        console.log('Push subscribe/sync failed:', error);
+        return false;
+    }
 }
 
 function reminderOptions(body, tag) {
@@ -411,17 +480,20 @@ async function requestNotifications() {
         notificationsEnabled = true;
         localStorage.setItem('notificationsEnabled', 'true');
         updateNotificationButton();
+        const pushReady = await syncPushSubscription();
         await persistReminderState();
         await registerBackgroundReminderSync();
 
         const shown = await sendNotification(
             "Joel's Timetable",
-            'Reminders are on. You will be alerted 5 minutes before each period.',
+            'Reminders are on. Lock the phone; the next class reminder will still arrive.',
             'reminder-test'
         );
 
-        if (shown) {
-            alert('✅ Notifications enabled. A test alert was sent. Lock the phone to check it on your watch.');
+        if (shown && pushReady) {
+            alert('✅ Notifications enabled. Lock-screen reminders are on. A test alert was sent.');
+        } else if (shown) {
+            alert('✅ Test alert sent. Lock-screen reminders need the installed app and push permission.');
         } else {
             alert('Permission granted, but the test alert could not be shown. Reopen the installed app and try again.');
         }

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'timetable-v7-reminder-window';
+const CACHE_NAME = 'timetable-v8-lock-screen-push';
 const urlsToCache = [
   '/',
   '/index.html',
@@ -36,24 +36,34 @@ self.addEventListener('activate', event => {
 });
 
 self.addEventListener('fetch', event => {
+  const url = new URL(event.request.url);
+  const isAppShell = event.request.mode === 'navigate' ||
+    url.pathname === '/' ||
+    url.pathname.endsWith('.html') ||
+    url.pathname.endsWith('.js') ||
+    url.pathname.endsWith('.css') ||
+    url.pathname.startsWith('/api/');
+
+  if (isAppShell) {
+    event.respondWith(
+      fetch(event.request).then(response => {
+        if (response && response.ok && event.request.method === 'GET' && !url.pathname.startsWith('/api/')) {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone));
+        }
+        return response;
+      }).catch(() => caches.match(event.request))
+    );
+    return;
+  }
+
   event.respondWith(
     caches.match(event.request).then(cachedResponse => {
-      if (cachedResponse) {
-        fetch(event.request).then(response => {
-          if (response && response.ok) {
-            caches.open(CACHE_NAME).then(cache => {
-              cache.put(event.request, response);
-            });
-          }
-        }).catch(() => {});
-        return cachedResponse;
-      }
+      if (cachedResponse) return cachedResponse;
       return fetch(event.request).then(response => {
         if (response && response.ok && event.request.method === 'GET') {
           const clone = response.clone();
-          caches.open(CACHE_NAME).then(cache => {
-            cache.put(event.request, clone);
-          });
+          caches.open(CACHE_NAME).then(cache => cache.put(event.request, clone));
         }
         return response;
       });
@@ -71,6 +81,29 @@ self.addEventListener('periodicsync', event => {
   if (event.tag === 'period-reminders') {
     event.waitUntil(checkAndNotifyReminders());
   }
+});
+
+self.addEventListener('push', event => {
+  let payload = { title: 'Next period soon', body: 'A class is starting soon.', tag: 'period-reminder' };
+  try {
+    if (event.data) payload = { ...payload, ...event.data.json() };
+  } catch (error) {
+    if (event.data) payload.body = event.data.text();
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title || 'Next period soon', {
+      body: payload.body || 'A class is starting soon.',
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+      tag: payload.tag || 'period-reminder',
+      renotify: true,
+      requireInteraction: false,
+      silent: false,
+      vibrate: [250, 100, 250, 100, 250],
+      data: { url: '/' }
+    })
+  );
 });
 
 self.addEventListener('notificationclick', event => {

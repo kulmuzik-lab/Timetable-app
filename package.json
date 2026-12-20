@@ -1,0 +1,13 @@
+{
+  "name": "timetable-app",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Joel timetable PWA with lock-screen period reminders",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node server.js"
+  },
+  "dependencies": {
+    "web-push": "^3.6.7"
+  }
+}
