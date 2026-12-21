@@ -87,6 +87,7 @@ function loadTimetable() {
 // Save timetable to localStorage
 function saveTimetable() {
     localStorage.setItem('timetable', JSON.stringify(timetable));
+    persistReminderState();
 }
 
 // Load period timings
@@ -100,6 +101,7 @@ function loadPeriodTimings() {
 // Save period timings
 function savePeriodTimings() {
     localStorage.setItem('periodTimings', JSON.stringify(periodTimings));
+    persistReminderState();
 }
 
 // Load recess position
@@ -185,28 +187,322 @@ function getCurrentTimeInMinutes() {
     return now.getHours() * 60 + now.getMinutes();
 }
 
-// Notification functions
-async function requestNotifications() {
-    if (!('Notification' in window)) {
-        alert('This browser does not support notifications');
+// Notification / reminder helpers
+const REMINDER_DB = 'timetable-reminders';
+const REMINDER_LEAD_MINUTES = 5;
+let reminderTimerId = null;
+
+function isIosDevice() {
+    return /iphone|ipad|ipod/i.test(navigator.userAgent);
+}
+
+function isStandaloneApp() {
+    return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+}
+
+function openReminderDb() {
+    return new Promise((resolve, reject) => {
+        const request = indexedDB.open(REMINDER_DB, 1);
+        request.onupgradeneeded = () => {
+            const db = request.result;
+            if (!db.objectStoreNames.contains('state')) {
+                db.createObjectStore('state');
+            }
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+    });
+}
+
+function loadNotifiedKeys() {
+    try {
+        const saved = JSON.parse(localStorage.getItem('notifiedPeriods') || '[]');
+        notifiedPeriods = new Set(Array.isArray(saved) ? saved : []);
+    } catch (error) {
+        notifiedPeriods = new Set();
+    }
+}
+
+function saveNotifiedKeys() {
+    localStorage.setItem('notifiedPeriods', JSON.stringify([...notifiedPeriods]));
+}
+
+async function persistReminderState() {
+    try {
+        const db = await openReminderDb();
+        await new Promise((resolve, reject) => {
+            const tx = db.transaction('state', 'readwrite');
+            tx.objectStore('state').put({
+                timetable,
+                notificationsEnabled,
+                notifiedPeriods: [...notifiedPeriods],
+                leadMinutes: REMINDER_LEAD_MINUTES,
+                updatedAt: Date.now()
+            }, 'app');
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+        });
+        db.close();
+    } catch (error) {
+        console.log('Reminder state save skipped:', error);
+    }
+
+    if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage({ type: 'SYNC_REMINDERS' });
+    }
+    scheduleExactReminderCheck();
+    scheduleBackgroundReminders();
+    syncPushSubscription();
+}
+
+function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - base64String.length % 4) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; ++i) {
+        outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
+}
+
+async function getVapidPublicKey() {
+    const response = await fetch('/api/vapid-public-key');
+    if (!response.ok) throw new Error('Push server unavailable');
+    const data = await response.json();
+    return data.publicKey;
+}
+
+async function syncPushSubscription() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+        return false;
+    }
+    try {
+        const registration = await navigator.serviceWorker.ready;
+        let subscription = await registration.pushManager.getSubscription();
+
+        if (!notificationsEnabled) {
+            if (subscription) {
+                await fetch('/api/sync', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        subscription,
+                        timetable,
+                        notificationsEnabled: false,
+                        notifiedPeriods: [...notifiedPeriods],
+                        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata'
+                    })
+                });
+            }
+            return false;
+        }
+
+        const publicKey = await getVapidPublicKey();
+        if (!subscription) {
+            subscription = await registration.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: urlBase64ToUint8Array(publicKey)
+            });
+        }
+        const response = await fetch('/api/sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                subscription,
+                timetable,
+                notificationsEnabled,
+                notifiedPeriods: [...notifiedPeriods],
+                timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata'
+            })
+        });
+        return response.ok;
+    } catch (error) {
+        console.log('Push subscribe/sync failed:', error);
+        return false;
+    }
+}
+
+function reminderOptions(body, tag) {
+    return {
+        body,
+        icon: '/icon-192.png',
+        badge: '/icon-192.png',
+        tag: tag || 'period-reminder',
+        renotify: true,
+        requireInteraction: false,
+        silent: false,
+        vibrate: [250, 100, 250, 100, 250],
+        data: { url: '/' }
+    };
+}
+
+async function sendNotification(title, body, tag) {
+    if (!notificationsEnabled || !('Notification' in window) || Notification.permission !== 'granted') {
+        return false;
+    }
+
+    const options = reminderOptions(body, tag);
+
+    try {
+        if ('serviceWorker' in navigator) {
+            const registration = await navigator.serviceWorker.ready;
+            await registration.showNotification(title, options);
+            return true;
+        }
+        new Notification(title, options);
+        return true;
+    } catch (error) {
+        console.error('Notification error:', error);
+        try {
+            new Notification(title, options);
+            return true;
+        } catch (fallbackError) {
+            console.error('Notification fallback error:', fallbackError);
+            return false;
+        }
+    }
+}
+
+async function registerBackgroundReminderSync() {
+    if (!notificationsEnabled || !('serviceWorker' in navigator)) return;
+    try {
+        const registration = await navigator.serviceWorker.ready;
+        if ('periodicSync' in registration) {
+            await registration.periodicSync.register('period-reminders', {
+                minInterval: 15 * 60 * 1000
+            });
+        }
+    } catch (error) {
+        console.log('Periodic reminder sync unavailable:', error);
+    }
+}
+
+async function scheduleBackgroundReminders() {
+    if (!notificationsEnabled || !('Notification' in window) || Notification.permission !== 'granted') {
         return;
     }
-    
+    if (!('serviceWorker' in navigator) || typeof TimestampTrigger === 'undefined') {
+        return;
+    }
+
+    try {
+        const registration = await navigator.serviceWorker.ready;
+        const existing = await registration.getNotifications({ includeTriggered: true });
+        existing.forEach(notification => {
+            if (notification.tag && notification.data && notification.data.scheduled) {
+                notification.close();
+            }
+        });
+
+        const now = Date.now();
+        const day = getCurrentDay();
+        const periods = timetable[day] || [];
+
+        for (const period of periods) {
+            if (period.substituted) continue;
+            const start = new Date();
+            const [hours, minutes] = period.start.split(':').map(Number);
+            start.setHours(hours, minutes, 0, 0);
+            const fireAt = start.getTime() - REMINDER_LEAD_MINUTES * 60 * 1000;
+            if (fireAt <= now) continue;
+
+            const mins = Math.max(1, Math.round((start.getTime() - fireAt) / 60000));
+            const todayKey = new Date().toISOString().slice(0, 10);
+            await registration.showNotification('Next period soon', {
+                ...reminderOptions(
+                    `${period.subject}${period.room ? ' · ' + period.room : ''} starts in ${mins} min (${formatTime(period.start)})`,
+                    `${todayKey}-${day}-${period.start}-${period.subject}`
+                ),
+                data: { url: '/', scheduled: true },
+                showTrigger: new TimestampTrigger(fireAt)
+            });
+        }
+    } catch (error) {
+        console.log('Scheduled notifications unavailable:', error);
+    }
+}
+
+function getNextReminderDelayMs() {
+    const day = getCurrentDay();
+    const periods = (timetable[day] || []).slice().sort((a, b) => timeToMinutes(a.start) - timeToMinutes(b.start));
+    const now = new Date();
+
+    for (const period of periods) {
+        if (period.substituted || !period.start) continue;
+        const reminderAt = periodStartDate(period, now).getTime() - REMINDER_LEAD_MINUTES * 60 * 1000;
+        const delay = reminderAt - now.getTime();
+        if (delay > 0) return delay;
+        const startDelay = periodStartDate(period, now).getTime() - now.getTime();
+        if (startDelay > 0) return 500;
+    }
+    return null;
+}
+
+function scheduleExactReminderCheck() {
+    if (reminderTimerId) {
+        clearTimeout(reminderTimerId);
+        reminderTimerId = null;
+    }
+    if (!notificationsEnabled) return;
+
+    const delay = getNextReminderDelayMs();
+    if (delay == null) return;
+
+    reminderTimerId = setTimeout(() => {
+        checkUpcomingPeriods();
+        scheduleExactReminderCheck();
+    }, Math.max(500, delay));
+}
+
+async function requestNotifications() {
+    if (!('Notification' in window)) {
+        alert('This browser does not support notifications. Open the installed Home Screen app.');
+        return;
+    }
+
+    if (isIosDevice() && !isStandaloneApp()) {
+        alert('On iPhone, add this app to the Home Screen first. Then open the installed app and tap Notify.');
+        return;
+    }
+
     if (notificationsEnabled) {
         notificationsEnabled = false;
         localStorage.setItem('notificationsEnabled', 'false');
+        persistReminderState();
         alert('🔕 Notifications disabled');
         updateNotificationButton();
-    } else {
-        const permission = await Notification.requestPermission();
-        if (permission === 'granted') {
-            notificationsEnabled = true;
-            localStorage.setItem('notificationsEnabled', 'true');
-            alert('✅ Notifications enabled! You will be alerted 5 minutes before each period.');
+        return;
+    }
+
+    const permission = await Notification.requestPermission();
+    if (permission === 'granted') {
+        notificationsEnabled = true;
+        localStorage.setItem('notificationsEnabled', 'true');
+        updateNotificationButton();
+        const pushReady = await syncPushSubscription();
+        await persistReminderState();
+        await registerBackgroundReminderSync();
+
+        const shown = await sendNotification(
+            "Joel's Timetable",
+            'Reminders are on. Lock the phone; the next class reminder will still arrive.',
+            'reminder-test'
+        );
+
+        if (shown && pushReady) {
+            alert('✅ Notifications enabled. Lock-screen reminders are on. A test alert was sent.');
+        } else if (shown) {
+            alert('✅ Test alert sent. Lock-screen reminders need the installed app and push permission.');
         } else {
-            notificationsEnabled = false;
-            alert('❌ Notifications denied. Enable them in browser settings to get alerts.');
+            alert('Permission granted, but the test alert could not be shown. Reopen the installed app and try again.');
         }
+        checkUpcomingPeriods();
+        scheduleExactReminderCheck();
+    } else {
+        notificationsEnabled = false;
+        localStorage.setItem('notificationsEnabled', 'false');
+        alert('❌ Notifications denied. Enable them in phone Settings for this app.');
         updateNotificationButton();
     }
 }
@@ -214,6 +510,8 @@ async function requestNotifications() {
 function checkNotificationPermission() {
     if ('Notification' in window && Notification.permission === 'granted') {
         notificationsEnabled = localStorage.getItem('notificationsEnabled') === 'true';
+    } else {
+        notificationsEnabled = false;
     }
     updateNotificationButton();
 }
@@ -226,56 +524,51 @@ function updateNotificationButton() {
     }
 }
 
-function sendNotification(title, body) {
-    if (!notificationsEnabled || !('Notification' in window) || Notification.permission !== 'granted') {
-        return;
-    }
-    
-    try {
-        const notification = new Notification(title, {
-            body: body,
-            icon: '/icon-192.png',
-            badge: '/icon-192.png',
-            tag: 'period-notification',
-            requireInteraction: false,
-            silent: false
-        });
-        
-        notification.onclick = function() {
-            window.focus();
-            this.close();
-        };
-    } catch (error) {
-        console.error('Notification error:', error);
-    }
+function localDateKey(date = new Date()) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+}
+
+function periodStartDate(period, baseDate = new Date()) {
+    const [hours, minutes] = (period.start || '00:00').split(':').map(Number);
+    const start = new Date(baseDate);
+    start.setHours(hours, minutes, 0, 0);
+    return start;
+}
+
+function minutesUntil(date, now = new Date()) {
+    return Math.ceil((date.getTime() - now.getTime()) / 60000);
 }
 
 function checkUpcomingPeriods() {
     if (!notificationsEnabled) return;
-    
+
     const day = getCurrentDay();
     const periods = timetable[day] || [];
-    const currentMinutes = getCurrentTimeInMinutes();
-    
+    const now = new Date();
+    const todayKey = localDateKey(now);
+
     periods.forEach(period => {
-        const startMinutes = timeToMinutes(period.start);
-        const timeUntilStart = startMinutes - currentMinutes;
-        
-        if (timeUntilStart > 0 && timeUntilStart <= 5) {
-            const notificationKey = `${day}-${period.start}-${period.subject}`;
-            
+        if (period.substituted || !period.start) return;
+
+        const start = periodStartDate(period, now);
+        const msUntilStart = start.getTime() - now.getTime();
+        const notificationKey = `${todayKey}-${day}-${period.start}-${period.subject}`;
+
+        if (msUntilStart > 0 && msUntilStart <= REMINDER_LEAD_MINUTES * 60 * 1000) {
             if (!notifiedPeriods.has(notificationKey)) {
+                const mins = Math.max(1, minutesUntil(start, now));
                 sendNotification(
-                    '📚 Class Starting Soon',
-                    `${period.subject} starts in ${timeUntilStart} minutes`
+                    'Next period soon',
+                    `${period.subject}${period.room ? ' · ' + period.room : ''} starts in ${mins} min (${formatTime(period.start)})`,
+                    notificationKey
                 );
                 notifiedPeriods.add(notificationKey);
+                saveNotifiedKeys();
+                persistReminderState();
             }
-        }
-        
-        if (timeUntilStart < -60) {
-            const notificationKey = `${day}-${period.start}-${period.subject}`;
-            notifiedPeriods.delete(notificationKey);
         }
     });
 }
@@ -591,9 +884,11 @@ function hideModal() {
 }
 
 // Update timing preview
-function updateTimingPreview() {
+function updateTimingPreview(fillFromPeriod = false) {
     const periodNum = document.getElementById('period-number').value;
     const preview = document.getElementById('timing-preview');
+    const startInput = document.getElementById('period-start');
+    const endInput = document.getElementById('period-end');
     
     if (!periodNum) {
         preview.classList.remove('visible');
@@ -604,9 +899,13 @@ function updateTimingPreview() {
     const timing = periodTimings[timingKey];
     
     if (timing) {
+        if (fillFromPeriod && startInput && endInput) {
+            startInput.value = timing.start;
+            endInput.value = timing.end;
+        }
         preview.innerHTML = `
             <strong>Period ${periodNum}:</strong> 
-            ${formatTime(timing.start)} - ${formatTime(timing.end)}
+            ${formatTime((startInput && startInput.value) || timing.start)} - ${formatTime((endInput && endInput.value) || timing.end)}
         `;
         preview.classList.add('visible');
     } else {
@@ -619,6 +918,8 @@ function addPeriod() {
     document.getElementById('modal-title').textContent = 'Add Period';
     document.getElementById('edit-index').value = '';
     document.getElementById('period-day').value = currentDay;
+    document.getElementById('period-start').value = '';
+    document.getElementById('period-end').value = '';
     showModal();
 }
 
@@ -631,8 +932,10 @@ function editPeriod(index) {
     document.getElementById('period-day').value = currentDay;
     document.getElementById('period-subject').value = period.subject;
     document.getElementById('period-number').value = period.periodNum || '';
+    document.getElementById('period-start').value = period.start || '';
+    document.getElementById('period-end').value = period.end || '';
     document.getElementById('period-substituted').checked = period.substituted || false;
-    updateTimingPreview();
+    updateTimingPreview(false);
     showModal();
 }
 
@@ -679,16 +982,18 @@ function savePeriod(e) {
     
     const timingKey = `period${periodNum}`;
     const timing = periodTimings[timingKey];
+    const start = document.getElementById('period-start').value || (timing && timing.start);
+    const end = document.getElementById('period-end').value || (timing && timing.end);
     
-    if (!timing) {
-        alert('Please configure timing for this period in Period Timings settings first.');
+    if (!start || !end) {
+        alert('Please set a start and end time for this period.');
         return;
     }
     
     const period = {
         subject: subject,
-        start: timing.start,
-        end: timing.end,
+        start: start,
+        end: end,
         room: `Period ${periodNum}`,
         periodNum: periodNum,
         substituted: substituted
@@ -798,10 +1103,24 @@ document.addEventListener('DOMContentLoaded', () => {
     loadPeriodTimings();
     loadRecessPosition();
     loadUserName();
+    loadNotifiedKeys();
     checkNotificationPermission();
     
     updateWidgetView();
-    setInterval(updateWidgetView, 30000);
+    persistReminderState();
+    registerBackgroundReminderSync();
+    scheduleExactReminderCheck();
+    setInterval(() => {
+        updateWidgetView();
+        checkUpcomingPeriods();
+    }, 10000);
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) {
+            updateWidgetView();
+            checkUpcomingPeriods();
+            persistReminderState();
+        }
+    });
     
     // Event listeners
     document.getElementById('edit-btn').addEventListener('click', () => {
@@ -831,7 +1150,11 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('add-period-btn').addEventListener('click', addPeriod);
     document.getElementById('cancel-btn').addEventListener('click', hideModal);
     document.getElementById('period-form').addEventListener('submit', savePeriod);
-    document.getElementById('period-number').addEventListener('change', updateTimingPreview);
+    document.getElementById('period-number').addEventListener('change', () => updateTimingPreview(true));
+    document.getElementById('period-start').addEventListener('change', () => updateTimingPreview(false));
+    document.getElementById('period-end').addEventListener('change', () => updateTimingPreview(false));
+    document.getElementById('period-start').addEventListener('input', () => updateTimingPreview(false));
+    document.getElementById('period-end').addEventListener('input', () => updateTimingPreview(false));
     
     const headerTitle = document.querySelector('#widget-view .header h1');
     if (headerTitle) {
@@ -870,8 +1193,17 @@ document.addEventListener('DOMContentLoaded', () => {
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('/sw.js').then(reg => {
             reg.update();
+            persistReminderState();
+            registerBackgroundReminderSync();
         }).catch(err => {
             console.log('Service worker registration failed:', err);
+        });
+
+        navigator.serviceWorker.addEventListener('message', event => {
+            if (event.data && event.data.type === 'REMINDER_FIRED' && event.data.key) {
+                notifiedPeriods.add(event.data.key);
+                saveNotifiedKeys();
+            }
         });
     }
 });
